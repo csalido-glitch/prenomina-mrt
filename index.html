@@ -200,6 +200,26 @@ tr.emp.grp-break td{border-bottom:3px solid #1a3a5c!important}
 .move-col{display:flex;flex-direction:column;gap:1px;align-items:center}
 .mv{background:none;border:none;cursor:pointer;font-size:10px;color:#ccc;line-height:1;padding:1px 3px;border-radius:2px}
 .mv:hover{color:var(--navy);background:#e8f0ff}
+.drag-h{cursor:grab;color:#6b7280;font-size:15px;line-height:1;padding:2px 3px;border-radius:3px;user-select:none}
+.drag-h:hover{color:var(--navy);background:#e8f0ff}
+.drag-h:active{cursor:grabbing}
+tr.emp.arrastrando td{opacity:.45}
+tr.emp.drop-arriba td{box-shadow:inset 0 3px 0 #e67e22}
+tr.emp.drop-abajo td{box-shadow:inset 0 -3px 0 #e67e22}
+body.nm-ro .drag-h{display:none}
+tr.sep-inactivos td{background:#fff3cd;color:#7a5600;font-weight:700;font-size:11px;padding:4px 8px;border-top:2px solid #c9a227}
+/* 17-dic-26 · más contraste en pantalla */
+.tcod{color:#444}
+.tname{color:#111}
+.tname-sub{color:#555}
+.tcat{color:#333}
+.leg{color:#333}
+.sheet-header .sub{color:#555}
+tr.emp td{border-bottom:1px solid #d9dee5}
+.emp-del{color:#8a8f98}
+.grp-btn{color:#8a8f98}
+.obs-input{color:#7c2d12;font-style:normal;font-weight:600}
+.obs-input::placeholder{color:#b8b8b8;font-weight:400}
 /* drag-fill / selection */
 .dc.fill-src{outline:2px solid #e67e22!important;outline-offset:1px;z-index:2;position:relative}
 .dc.fill-sel{outline:2px dashed #e67e22!important;outline-offset:1px;z-index:2;position:relative;background-color:rgba(230,126,34,.18)!important}
@@ -219,7 +239,12 @@ body.side-oculto .side-show{display:block}
 .obs-print{display:none}
 @media print{
   body:not(.has-modal) .obs-input{display:none!important}
-  body:not(.has-modal) .obs-print{display:block!important;font-size:7px;line-height:1.2;white-space:normal;word-break:break-word;color:#b45309;font-style:italic}
+  body:not(.has-modal) .obs-print{display:block!important;font-size:8px;line-height:1.25;white-space:normal;word-break:break-word;color:#000!important;font-style:normal;font-weight:600}
+  body:not(.has-modal) tr.emp td, body:not(.has-modal) .tname-btn, body:not(.has-modal) .tname-sub, body:not(.has-modal) .tcod, body:not(.has-modal) .tcat{color:#000!important}
+  body:not(.has-modal) tr.emp td{border-bottom:1px solid #888!important}
+  body:not(.has-modal) thead th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body:not(.has-modal) .dc{-webkit-print-color-adjust:exact;print-color-adjust:exact;border:1px solid #777}
+  body:not(.has-modal) .sep-inactivos, body:not(.has-modal) tr.emp-hidden{display:none!important}
   .side-show{display:none!important}
 }
 .side-title{background:var(--navy);color:#fff;padding:9px 13px;font-weight:700;font-size:12px;letter-spacing:.3px}
@@ -952,22 +977,24 @@ function renderGrid(){
   const hrsDepto = deptHrs(dept);
   const pid_v=curPeriodObj()?.id;
   let rowNum=0;
-  dept.employees.forEach((emp,ei)=>{
+  const _orden=dept.employees.map((emp,ei)=>({emp,ei})); const _vis=_orden.filter(o=>!o.emp.hidden), _ocu=_orden.filter(o=>o.emp.hidden);
+  if(_showHidden && _ocu.length){ _vis.push({sep:true}); }
+  [..._vis, ...(_showHidden?_ocu:[])].forEach(o=>{
+    if(o.sep){ const sr=document.createElement('tr'); sr.className='sep-inactivos no-print'; sr.innerHTML=`<td colspan="60">👁 Inactivos (${_ocu.length}) · ocultos con ✕ · clic en ↩ para restaurar</td>`; tbody.appendChild(sr); return; }
+    const emp=o.emp, ei=o.ei;
     // Si está oculto: solo mostrar si el toggle está activo
     if(emp.hidden && !_showHidden) return;
     if(!emp.hidden) rowNum++;
     const hh=empHH(emp,hrsDepto);
     const tr=document.createElement('tr');
     tr.className='emp'+(emp.hidden?' emp-hidden':'')+(emp.groupBreak?' grp-break':'');
+    tr.dataset.ei=ei; tr.ondragover=e=>dragEmpSobre(e,tr); tr.ondragleave=()=>tr.classList.remove('drop-arriba','drop-abajo'); tr.ondrop=e=>dragEmpSoltar(e,tr);
     if(emp.hidden) tr.style.opacity='0.45';
     const delTitle=emp.hidden?'Restaurar empleado':'Ocultar empleado (no se borra)';
     const delIcon=emp.hidden?'↩':'✕';
     tr.innerHTML=`
       <td class="no-print" style="padding:0 2px">
-        <div class="move-col">
-          <button class="mv" onclick="moveEmp(${ei},-1)" title="Subir">▲</button>
-          <button class="mv" onclick="moveEmp(${ei},1)" title="Bajar">▼</button>
-        </div>
+        <div class="move-col"><span class="drag-h" draggable="true" ondragstart="dragEmpIni(event,${ei})" ondragend="dragEmpFin()" title="Arrastrar para mover a la posición deseada">⠿</span></div>
         <button class="grp-btn${emp.groupBreak?' grp-on':''}" onclick="toggleGroupBreak(${ei})" title="${emp.groupBreak?'Quitar separador de grupo':'Marcar fin de grupo (separador)'}">▬</button>
       </td>
       <td class="no-print" style="padding:0 2px"><span class="emp-del" onclick="delEmp(${ei})" title="${delTitle}" style="color:${emp.hidden?'#27ae60':'#ddd'}">${delIcon}</span></td>
@@ -1933,6 +1960,32 @@ function refreshBD(val){renderViewBD(val);}
 // ══════════════════════════════════════
 // MOVE EMPLOYEE UP / DOWN
 // ══════════════════════════════════════
+// 17-dic-26: arrastrar la fila (asa ⠿) a la posición deseada. Reemplaza las flechas ▲▼.
+let _dragEi=null;
+function dragEmpIni(e,ei){
+  if(typeof nmCaptura==='function' && !nmCaptura()){ e.preventDefault(); return; }
+  _dragEi=ei; e.dataTransfer.effectAllowed='move'; try{ e.dataTransfer.setData('text/plain',String(ei)); }catch(_){}
+  const tr=e.target.closest('tr'); if(tr){ tr.classList.add('arrastrando'); try{ e.dataTransfer.setDragImage(tr,20,10); }catch(_){} }
+}
+function dragEmpFin(){ _dragEi=null; document.querySelectorAll('tr.emp').forEach(t=>t.classList.remove('arrastrando','drop-arriba','drop-abajo')); }
+function dragEmpSobre(e,tr){
+  if(_dragEi===null) return; e.preventDefault(); e.dataTransfer.dropEffect='move';
+  const r=tr.getBoundingClientRect(), arriba=(e.clientY-r.top)<r.height/2;
+  tr.classList.toggle('drop-arriba',arriba); tr.classList.toggle('drop-abajo',!arriba);
+}
+function dragEmpSoltar(e,tr){
+  if(_dragEi===null) return; e.preventDefault();
+  const r=tr.getBoundingClientRect(), arriba=(e.clientY-r.top)<r.height/2;
+  const desde=_dragEi, sobre=+tr.dataset.ei; dragEmpFin();
+  if(desde===sobre) return;
+  const emps=curDeptObj().employees, objSobre=emps[sobre]; pushUndo();
+  const [m]=emps.splice(desde,1);
+  let dest=emps.indexOf(objSobre); if(dest<0) dest=emps.length;
+  if(!arriba) dest++;
+  emps.splice(dest,0,m);
+  renderGrid(); renderSide(); saveAll();
+  showToast(`↕ ${m.name} movido`);
+}
 function moveEmp(ei, dir){
   const emps = curDeptObj().employees;
   const target = ei + dir;
